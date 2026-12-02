@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore, type ReactNode } from "react";
+import Link from "next/link";
 
 import { useTheme } from "@/components/theme-provider";
 import { AnimatedThemeToggler } from "@/components/ui/animated-theme-toggler";
@@ -9,6 +10,9 @@ import Text3DFlip from "@/registry/magicui/text-3d-flip";
 
 type AuthShellProps = {
   children: ReactNode;
+  authMode?: "sign-in" | "sign-up";
+  formTitle?: string;
+  formDescription?: string;
   organizationSlug?: string;
 };
 
@@ -31,6 +35,9 @@ function getReducedMotionServerSnapshot() {
 
 export function AuthShell({
   children,
+  authMode = "sign-in",
+  formTitle = "Sign in",
+  formDescription = "Enter your account details to continue to TeamOS.",
   organizationSlug,
 }: AuthShellProps) {
   const { resolvedTheme, setTheme } = useTheme();
@@ -156,13 +163,24 @@ export function AuthShell({
           </div>
 
           <header className="mb-8 lg:block">
-            <h1 className="text-3xl font-semibold tracking-tight">Sign in</h1>
+            <h1 className="text-3xl font-semibold tracking-tight">{formTitle}</h1>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              Enter your account details to continue to TeamOS.
+              {formDescription}
             </p>
           </header>
 
           {children}
+          <p className="mt-6 text-center text-sm text-muted-foreground">
+            {authMode === "sign-up"
+              ? "Already have an account? "
+              : "Don't have an account? "}
+            <Link
+              href={authMode === "sign-up" ? "/sign-in" : "/sign-up"}
+              className="font-medium text-foreground underline-offset-4 hover:underline"
+            >
+              {authMode === "sign-up" ? "Sign in" : "Sign up"}
+            </Link>
+          </p>
         </div>
       </section>
     </main>
