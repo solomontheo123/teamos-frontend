@@ -12,6 +12,7 @@ import { BorderBeam } from "@/components/ui/border-beam";
 import { RainbowButton } from "@/components/ui/rainbow-button";
 import { notifications } from "@/lib/notifications";
 import { signUpEmail } from "@/lib/auth/auth-operations";
+import { savePendingVerificationEmail } from "@/lib/auth/pending-verification-email";
 
 const signUpSchema = z
   .object({
@@ -69,6 +70,8 @@ export function SignUpForm() {
   );
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [needsVerificationRecovery, setNeedsVerificationRecovery] =
+    useState(false);
   const {
     register,
     handleSubmit,
@@ -98,14 +101,20 @@ export function SignUpForm() {
         return;
       }
 
-      const verificationPending = result.data.user.emailVerified === false;
+      const emailSaved = savePendingVerificationEmail(values.email.trim());
+      if (!emailSaved) {
+        setNeedsVerificationRecovery(true);
+        notifications.warning("Account created", {
+          description:
+            "We could not remember your email in this browser. Continue to verification or use the sign-in link to recover.",
+        });
+        return;
+      }
 
       notifications.success("Account created", {
-        description: verificationPending
-          ? "Check your email for a verification link before signing in."
-          : "Your account is ready. You can sign in now.",
+        description: "Check your inbox for a verification link.",
       });
-      router.replace("/sign-in");
+      router.replace("/verify-email");
     } catch (error) {
       notifications.error("Sign-up failed", {
         description: getErrorMessage(error),
@@ -116,6 +125,31 @@ export function SignUpForm() {
   const inputClassName =
     "relative z-10 h-11 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground shadow-sm outline-none transition-colors placeholder:text-muted-foreground hover:border-foreground/30 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 aria-invalid:border-destructive aria-invalid:focus-visible:ring-destructive/30";
   const passwordInputClassName = `${inputClassName} pr-11`;
+
+  if (needsVerificationRecovery) {
+    return (
+      <div className="space-y-5" role="status">
+        <div className="rounded-lg border border-border bg-muted/40 p-4">
+          <p className="text-sm font-medium text-foreground">
+            Account created
+          </p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            We could not remember your email in this browser, so resend details
+            may be unavailable. Continue to verification or use the sign-in
+            link below to recover.
+          </p>
+        </div>
+        <RainbowButton
+          type="button"
+          size="lg"
+          className="w-full rounded-lg"
+          onClick={() => router.replace("/verify-email")}
+        >
+          Continue to verification
+        </RainbowButton>
+      </div>
+    );
+  }
 
   return (
     <form
