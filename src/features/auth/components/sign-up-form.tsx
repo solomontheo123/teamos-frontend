@@ -7,12 +7,12 @@ import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, LoaderCircle } from "lucide-react";
 
-import { useTheme } from "@/components/theme-provider";
+import { useTheme } from "@/providers/theme-provider";
 import { BorderBeam } from "@/components/ui/border-beam";
 import { RainbowButton } from "@/components/ui/rainbow-button";
 import { notifications } from "@/lib/notifications";
-import { signUpEmail } from "@/lib/auth/auth-operations";
-import { savePendingVerificationEmail } from "@/lib/auth/pending-verification-email";
+import { useSignUp } from "@/features/auth/hooks/use-auth-actions";
+import { savePendingVerificationEmail } from "@/features/auth/utils/pending-verification-email";
 
 const signUpSchema = z
   .object({
@@ -62,6 +62,7 @@ function getReducedMotionServerSnapshot() {
 
 export function SignUpForm() {
   const router = useRouter();
+  const signUp = useSignUp();
   const { resolvedTheme } = useTheme();
   const prefersReducedMotion = useSyncExternalStore(
     subscribeToReducedMotion,
@@ -88,7 +89,7 @@ export function SignUpForm() {
 
   async function onSubmit(values: SignUpFormValues) {
     try {
-      const result = await signUpEmail({
+      const result = await signUp.mutateAsync({
         name: values.name.trim(),
         email: values.email.trim(),
         password: values.password,

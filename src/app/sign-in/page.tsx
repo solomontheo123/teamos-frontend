@@ -7,10 +7,20 @@ export const metadata: Metadata = {
   title: "Sign in | TeamOS",
 };
 
-export default function SignInPage() {
+type SignInPageProps = {
+  searchParams: Promise<{ next?: string | string[] }>;
+};
+
+export default async function SignInPage({
+  searchParams,
+}: SignInPageProps) {
+  const params = await searchParams;
+  const nextDestination =
+    typeof params.next === "string" ? params.next : undefined;
+
   return (
     <AuthShell>
-      <SignInForm />
+      <SignInForm nextDestination={nextDestination} />
     </AuthShell>
   );
 }

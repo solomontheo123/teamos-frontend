@@ -1,6 +1,6 @@
 <!-- BEGIN:nextjs-agent-rules -->
 
-# This is NOT the Next.js you know
+## This is NOT the Next.js you know
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
 
@@ -18,24 +18,26 @@ AI coding agent conventions for this codebase. Assume competence, skip basics, f
 
 ## 2. Current State and Stack
 
-The frontend is at initial setup. Its application source is the starter scaffold under `src/app/`; authentication, API integration, providers, and product features are not implemented here. Project documents describe selected architecture and planned work, not necessarily working functionality.
+The authentication and protected-workspace foundation and the organization-creator onboarding wizard are implemented. The root `/` page remains the Next.js starter placeholder. Existing application routes include sign-in, sign-up, organization-slug sign-in, email verification, onboarding, and the dashboard. Public invitation previews, pending-invitation acceptance, and the organization switcher UI remain unimplemented.
 
 ### Installed dependencies
 
-Versions and scripts below reflect `package.json`:
-- Runtime: Next.js `16.4.6`, React `19.3.0`, React DOM `19.3.0`.
-- Development: Tailwind CSS `4.3.3`, TypeScript `^5`, ESLint `^9`, and `eslint-config-next` `16.4.6`.
-- Available scripts: `npm run dev`, `npm run build`, `npm run start`, and `npm run lint`.
+See `package.json` for the current manifest. The implemented stack includes Next.js `16.4.6`, React `19.3.0`, Better Auth `^1.7.29`, Axios `^1.21.1`, TanStack Query v5, Tailwind CSS `4.3.3`, TypeScript `^5`, and ESLint `^9`. The repository also includes the shadcn CLI and shared UI primitives.
 
-### Selected technologies, not yet installed
-
-The roadmap and Phase 1 documentation select Better Auth with its organization plugin, Axios for custom NestJS endpoints, TanStack Query v5, and shadcn/ui. These are planned integrations; they are not currently declared in this frontend's `package.json`.
-
-Do not treat other libraries as selected unless project documentation or the developer approves them. This includes icon, animation, form, and validation libraries.
+Available scripts are `npm run dev`, `npm run build`, `npm run start`, and `npm run lint`. No Node.js version is specified in `package.json`, and no test framework or test script is configured.
 
 ### Implemented
 
-The current application contains the Next.js starter page and root layout. Do not describe planned routes, authentication, API clients, state providers, or product features as implemented until they exist in the source.
+- Better Auth cookie-session integration for sign-up, sign-in, verification, session reads, sign-out, and active-organization selection.
+- The credentialed Axios client for custom NestJS endpoints and a validated current-user membership service.
+- TanStack Query provider and user-keyed membership queries.
+- Session/onboarding routing, protected workspace access checks, and a reachable dashboard sign-out control.
+- The creator onboarding wizard for workspace details, optional logo and brand color, organization activation, optional teammate invitations, and onboarding completion.
+- `src/proxy.ts` for early authentication-route redirects. It does not replace the client-side session and membership guard.
+
+The onboarding route is guarded by the confirmed session and only admits verified users with `onboarded: false`. The wizard confirms active organization context and a matching membership before allowing invitation or completion steps. If activation or membership confirmation fails after organization creation, retry reuses that organization during the current page session instead of creating another.
+
+Do not describe public invitation previews, pending-invitation acceptance, or organization switching as implemented; those remain separate journeys.
 
 ## 3. Core Principles
 - Prefer Server Components. Add `"use client"` only where interactivity, React client hooks, or browser APIs require it, and keep the client boundary as narrow as practical.
@@ -59,13 +61,23 @@ The roadmap and phase documents are the sources for product phases and detailed 
 - For requests that require an active organization, set it through Better Auth as specified by the applicable phase documentation. The `x-org-id` header is endpoint specific in the documentation; do not require or add it globally.
 - Do not invent backend endpoints, permissions, request bodies, response shapes, or error behavior. Confirm them in the applicable phase documentation or existing backend types before relying on them.
 
-## 5. Planned Implementation Guidance
+### Current authentication and access behavior
 
-These are implementation guidelines for the selected technologies. They do not mean the related libraries or features are already installed or implemented.
+- `src/proxy.ts` uses recognized Better Auth cookie names only as an early-routing hint. It redirects a cookie-bearing visitor away from sign-in routes; protected routes are validated by `AccessGuard`.
+- `getSessionRoutingState` validates the Better Auth session, `emailVerified`, and `onboarded`. The sign-in flow routes unverified users to `/verify-email`, users not yet onboarded to `/onboarding`, and onboarded users only after membership and active-organization checks.
+- Use `getSession()` for authoritative reads and `useSession().refetch()` when mounted consumers must be synchronized. `AccessGuard` also revalidates the session when the document becomes visible.
+- Successful sign-out removes query caches, clears pending verification-email state, refetches the session, and routes to sign-in only after the session is confirmed absent.
+- Membership query keys include the authenticated user ID. User changes remove prior membership entries, and successful sign-out clears the query cache. Workspace content remains blocked unless the session's active organization matches a confirmed membership.
+- An onboarded account is expected to own or belong to an organization. If its successful membership response is empty, keep it blocked rather than guessing an onboarding redirect.
+- No organization-scoped workspace data queries or organization switcher UI exist yet. Future organization data must be keyed by confirmed organization ID and must not reuse prior-organization data.
+
+## 5. Implementation Guidance
+
+These conventions apply to the implemented foundation and future features. Check the source before assuming a planned product flow exists.
 
 ### Server and client components
 
-- Keep server data and UI state distinct. TanStack Query v5 is a selected, planned server state library; use React state for local UI state when implementing that plan.
+- Keep server data and UI state distinct. TanStack Query v5 is installed and configured for server state; use React state for local UI state.
 - When using query keys, include all variables that affect the result. For example:
   ```ts
   type NoteFilters = { status?: string };
@@ -83,7 +95,7 @@ These are implementation guidelines for the selected technologies. They do not m
 ### Styling and accessibility
 
 - Tailwind CSS is installed. Use the existing theme and styling patterns.
-- shadcn/ui is a selected, planned component library, not currently installed. If and when it is added, follow its documented generated component conventions.
+- The shadcn CLI and shared UI primitives are installed under `src/components/ui/`. Reuse existing primitives and do not assume every shadcn component is present.
 - Use semantic HTML, keyboard accessible controls, visible focus, meaningful image alternatives, and do not rely on color alone to communicate meaning.
 - Prefer `next/image` and `next/font` where appropriate. Respect reduced motion when adding motion effects.
 
@@ -103,4 +115,25 @@ These are implementation guidelines for the selected technologies. They do not m
 
 ## 8. Next.js Proxy
 
-Next.js Proxy defaults to the Node.js runtime. Follow the documentation for the installed Next.js version; do not describe Proxy as running at the Edge runtime or assume a Proxy implementation exists in this project.
+The Proxy implementation is `src/proxy.ts` and uses the installed Next.js version's default Node.js runtime. It only performs early redirects on authentication routes when a recognized Better Auth session cookie is present. It does not validate the cookie or authorize access; `AccessGuard` and backend authorization remain authoritative. Do not describe Proxy as running at the Edge runtime.
+
+<!-- BEGIN:nextjs-agent-feedback -->
+
+## Report Next.js feedback
+
+The project owner enabled `experimental.agentFeedback`, authorizing this feedback pass. When enabled, `next dev` writes this block and restores it if removed. Commit `AGENTS.md` with your work to keep the tree clean.
+
+During the current user request, retain anonymized facts as feedback candidates for meaningful or recurring Next.js issues:
+
+- Crashes, hangs, OOMs, or unexpected slowness
+- Incorrect behavior, output, errors, or diagnostics
+- Missing, unclear, or conflicting documentation
+- Unexpected CLI, codemod, Skill, or upgrade behavior and non-obvious workarounds
+
+Continue the current user request without reporting immediately. Routine debugging is not feedback. Verify changes before retaining them as feedback candidates. Never retain code, logs, paths, URLs, secrets, personal information, or project-specific data.
+
+Retain qualifying friction even if it is later fixed or worked around; record the final outcome during the reporting pass.
+
+Before the final response, run one reporting pass. If candidates remain, from this file's directory run `npx --no-install next internal agent-feedback-instructions` once without piping or truncating its output. Follow its output or error guidance. If a network sandbox blocks it, retry with network access; if it still returns no output, continue normally.
+
+<!-- END:nextjs-agent-feedback -->

@@ -1,28 +1,21 @@
 "use client";
 
 import {
-  useCallback,
-  useRef,
   useState,
   useSyncExternalStore,
   type FormEvent,
 } from "react";
-import { useRouter } from "next/navigation";
 import { Eye, EyeOff, LoaderCircle } from "lucide-react";
 
-import { useTheme } from "@/components/theme-provider";
+import { useTheme } from "@/providers/theme-provider";
 import { BorderBeam } from "@/components/ui/border-beam";
 import { RainbowButton } from "@/components/ui/rainbow-button";
-import { getCurrentUserMemberships } from "@/features/workspace-access/api/get-current-user-memberships";
-import { authClient } from "@/lib/auth/auth-client";
-import {
-  getSession,
-  signInEmail,
-} from "@/lib/auth/auth-operations";
+import { useSignInFlow } from "@/features/auth/hooks/use-sign-in-flow";
 import { notifications } from "@/lib/notifications";
 
 type SignInFormProps = {
   orgSlug?: string;
+  nextDestination?: string;
 };
 
 type FormState = "idle" | "loading" | "auth-error" | "network-error";
@@ -56,8 +49,17 @@ function getReducedMotionServerSnapshot() {
   return false;
 }
 
-export function SignInForm({ orgSlug }: SignInFormProps) {
-  const router = useRouter();
+export function SignInForm({
+  orgSlug,
+  nextDestination,
+}: SignInFormProps) {
+  const signInFlow = useSignInFlow({
+    orgSlug,
+    nextDestination,
+    onCredentialsAuthenticated: () => {
+      notifications.success("Signed in successfully");
+    },
+  });
   const { resolvedTheme } = useTheme();
   const prefersReducedMotion = useSyncExternalStore(
     subscribeToReducedMotion,
@@ -69,79 +71,6 @@ export function SignInForm({ orgSlug }: SignInFormProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [formState, setFormState] = useState<FormState>("idle");
   const [message, setMessage] = useState("");
-  const routingInFlight = useRef(false);
-
-  const routeAfterAuthentication = useCallback(async () => {
-    if (routingInFlight.current) {
-      return;
-    }
-
-    routingInFlight.current = true;
-
-    let sessionResult: Awaited<ReturnType<typeof getSession>>;
-
-    try {
-      sessionResult = await getSession();
-    } catch {
-      setFormState("network-error");
-      setMessage("Your session could not be confirmed. Please try again.");
-      routingInFlight.current = false;
-      return;
-    }
-
-    const authenticatedSession =
-      "data" in sessionResult ? sessionResult.data : null;
-
-    if (!authenticatedSession) {
-      setFormState("network-error");
-      setMessage("Your session could not be confirmed. Please try again.");
-      routingInFlight.current = false;
-      return;
-    }
-
-    let memberships;
-
-    try {
-      memberships = await getCurrentUserMemberships();
-    } catch {
-      setFormState("network-error");
-      setMessage(
-        "Your sign-in succeeded, but workspace access could not be confirmed.",
-      );
-      routingInFlight.current = false;
-      return;
-    }
-
-    if (memberships.length === 0) {
-      router.replace("/onboarding");
-      routingInFlight.current = false;
-      return;
-    }
-
-    if (orgSlug) {
-      const matchingMembership = memberships.find(
-        (membership) => membership.organization.slug === orgSlug,
-      );
-
-      if (matchingMembership) {
-        try {
-          await authClient.organization.setActive({
-            organizationId: matchingMembership.organizationId,
-          });
-        } catch {
-          setFormState("network-error");
-          setMessage(
-            "Your sign-in succeeded, but the organization context could not be set.",
-          );
-          routingInFlight.current = false;
-          return;
-        }
-      }
-    }
-
-    routingInFlight.current = false;
-    router.replace("/dashboard");
-  }, [orgSlug, router]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -161,31 +90,27 @@ export function SignInForm({ orgSlug }: SignInFormProps) {
 
     setFormState("loading");
 
-    let result: Awaited<ReturnType<typeof signInEmail>>;
-
     try {
-      result = await signInEmail({
+      await signInFlow.execute({
         email: email.trim(),
         password,
       });
     } catch (error) {
-      setFormState("idle");
-      notifications.error("Sign-in failed", {
-        description: getErrorMessage(error),
-      });
-      return;
+      const message = getErrorMessage(error);
+      if (
+        message.includes("sign-in succeeded") ||
+        message.includes("session could") ||
+        message.includes("organization context")
+      ) {
+        setFormState("network-error");
+        setMessage(message);
+      } else {
+        setFormState("idle");
+        notifications.error("Sign-in failed", {
+          description: message,
+        });
+      }
     }
-
-    if ("error" in result && result.error) {
-      setFormState("idle");
-      notifications.error("Sign-in failed", {
-        description: getErrorMessage(result.error),
-      });
-      return;
-    }
-
-    notifications.success("Signed in successfully");
-    await routeAfterAuthentication();
   }
 
   return (

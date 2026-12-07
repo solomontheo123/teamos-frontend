@@ -1,68 +1,98 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   getCurrentUserMemberships,
-  type CurrentUserMembership,
-} from "@/features/workspace-access/api/get-current-user-memberships";
+  type CurrentUserMembershipsResult,
+  workspaceMembershipKeys,
+} from "@/features/workspace-access/services/workspace-access.service";
 
 type MembershipState =
   | { status: "idle" }
   | { status: "loading" }
-  | { status: "success"; memberships: CurrentUserMembership[] }
-  | { status: "error" };
+  | ({ status: "success" } & CurrentUserMembershipsResult)
+  | { status: "error"; error: unknown };
 
-async function loadMembershipsWithOneRetry(
-  signal: AbortSignal,
-): Promise<CurrentUserMembership[]> {
-  try {
-    return await getCurrentUserMemberships(signal);
-  } catch (error) {
-    if (signal.aborted) {
-      throw error;
-    }
+export const membershipKeys = {
+  all: workspaceMembershipKeys.all,
+  currentUser: workspaceMembershipKeys.currentUser,
+};
 
-    return getCurrentUserMemberships(signal);
-  }
+export function removeMembershipCachesForUser(
+  queryClient: ReturnType<typeof useQueryClient>,
+  userId: string,
+) {
+  queryClient.removeQueries({ queryKey: membershipKeys.currentUser(userId) });
 }
 
-export function useCurrentUserMemberships() {
-  const [requestNumber, setRequestNumber] = useState(0);
-  const [state, setState] = useState<MembershipState>({ status: "idle" });
+export function removeMembershipCachesForOtherUsers(
+  queryClient: ReturnType<typeof useQueryClient>,
+  currentUserId: string | null,
+) {
+  queryClient.removeQueries({
+    predicate: (query) => {
+      const [scope, resource, userId] = query.queryKey;
+      return (
+        scope === membershipKeys.all[0] &&
+        resource === membershipKeys.all[1] &&
+        typeof userId === "string" &&
+        userId !== currentUserId
+      );
+    },
+  });
+}
+
+export function useCurrentUserMemberships(
+  userId: string | null,
+  enabled = Boolean(userId),
+) {
+  const queryClient = useQueryClient();
+  const previousUserId = useRef<string | null>(null);
+  const query = useQuery({
+    queryKey: userId ? membershipKeys.currentUser(userId) : membershipKeys.all,
+    queryFn: ({ signal }) => getCurrentUserMemberships(signal),
+    enabled: enabled && Boolean(userId),
+    staleTime: 0,
+    gcTime: 5 * 60_000,
+  });
 
   useEffect(() => {
-    const controller = new AbortController();
-    let active = true;
-
-    async function load() {
-      try {
-        const memberships = await loadMembershipsWithOneRetry(
-          controller.signal,
+    if (previousUserId.current !== userId) {
+      if (previousUserId.current) {
+        removeMembershipCachesForUser(
+          queryClient,
+          previousUserId.current,
         );
-
-        if (active) {
-          setState({ status: "success", memberships });
-        }
-      } catch {
-        if (active && !controller.signal.aborted) {
-          setState({ status: "error" });
-        }
       }
+      removeMembershipCachesForOtherUsers(queryClient, userId);
+      previousUserId.current = userId;
     }
+  }, [queryClient, userId]);
 
-    void load();
-
-    return () => {
-      active = false;
-      controller.abort();
+  let state: MembershipState;
+  if (!enabled || !userId) {
+    state = { status: "idle" };
+  } else if (query.isPending || query.isFetching) {
+    state = { status: "loading" };
+  } else if (query.isError) {
+    state = { status: "error", error: query.error };
+  } else if (query.data !== undefined) {
+    state = {
+      status: "success",
+      ...query.data,
     };
-  }, [requestNumber]);
+  } else {
+    state = { status: "loading" };
+  }
 
-  const retry = useCallback(() => {
-    setState({ status: "loading" });
-    setRequestNumber((current) => current + 1);
-  }, []);
-
-  return { state, retry };
+  return {
+    state,
+    memberships: query.data?.memberships ?? [],
+    dataUpdatedAt: query.dataUpdatedAt,
+    errorUpdatedAt: query.errorUpdatedAt,
+    refetch: query.refetch,
+    retry: () => query.refetch(),
+  };
 }

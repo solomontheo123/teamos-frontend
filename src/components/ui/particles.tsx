@@ -8,7 +8,7 @@ import React, {
   type ComponentPropsWithoutRef,
 } from "react"
 
-import { cn } from "@/lib/utils"
+import { cn } from "@/utils/cn"
 
 interface MousePosition {
   x: number

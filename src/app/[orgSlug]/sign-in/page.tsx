@@ -5,6 +5,7 @@ import { AuthShell } from "@/features/auth/components/auth-shell";
 
 type OrganizationSignInPageProps = {
   params: Promise<{ orgSlug: string }>;
+  searchParams: Promise<{ next?: string | string[] }>;
 };
 
 export async function generateMetadata({
@@ -19,12 +20,19 @@ export async function generateMetadata({
 
 export default async function OrganizationSignInPage({
   params,
+  searchParams,
 }: OrganizationSignInPageProps) {
   const { orgSlug } = await params;
+  const search = await searchParams;
+  const nextDestination =
+    typeof search.next === "string" ? search.next : undefined;
 
   return (
     <AuthShell organizationSlug={orgSlug}>
-      <SignInForm orgSlug={orgSlug} />
+      <SignInForm
+        orgSlug={orgSlug}
+        nextDestination={nextDestination}
+      />
     </AuthShell>
   );
 }

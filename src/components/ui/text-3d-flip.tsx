@@ -15,7 +15,7 @@ import {
   type ValueAnimationTransition,
 } from "motion/react"
 
-import { cn } from "@/lib/utils"
+import { cn } from "@/utils/cn"
 
 const HAS_SEGMENTER = typeof Intl !== "undefined" && "Segmenter" in Intl
 

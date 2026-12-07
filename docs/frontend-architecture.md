@@ -1,18 +1,20 @@
 # TeamOS Frontend Architecture
 
-**Status:** Approved architecture reference. The architecture below is planned unless explicitly identified as current implementation. Detailed product requirements and API contracts remain in the phase documents and roadmap.
+**Status:** Approved architecture reference. The current implementation is distinguished from future architecture below. Detailed product requirements and API contracts remain in the phase documents and roadmap.
 
 ## Project state
 
 ### Current implementation
 
-The frontend is at the initial Next.js starter stage under `src/app/`. The starter page and root layout exist. Authentication, API clients, providers, feature modules, and product routes described here are not implemented.
+The frontend uses the Next.js App Router with sign-in, sign-up, organization-slug sign-in, email verification, onboarding, and dashboard routes. The authentication foundation, Better Auth session handling, credentialed NestJS Axios client, TanStack Query provider, workspace membership service, protected access guard, early-routing Proxy, and organization-creator onboarding wizard are implemented. The root page remains the Next.js starter placeholder.
+
+The creator wizard supports workspace details, optional logo and brand color, organization creation and activation, membership confirmation, optional outgoing invitations, and completion. Pending-invitation discovery and acceptance, public invitation pages, and the organization switcher UI are not implemented. Phase 6 runtime membership/cache verification is partial; do not describe its remaining account-switch and malformed-response cases as verified.
 
 Installed technologies include Next.js `16.4.6`, React and React DOM `19.3.0`, Tailwind CSS `4.3.3`, TypeScript `^5`, and ESLint `^9`. See `package.json` for the current manifest.
 
 ### Selected technologies
 
-Project documentation selects Better Auth with its organization plugin, Axios for custom NestJS requests, TanStack Query v5 for server state, and shadcn/ui for shared UI. These are selected technologies, not currently installed dependencies. Their exact versions and any additional libraries require confirmation before installation.
+The implemented foundation uses Better Auth `^1.7.29` with its organization plugin, Axios `^1.21.1` for custom NestJS requests, and TanStack Query v5 for membership server state. Tailwind CSS and shared shadcn-style UI primitives are installed. See `package.json` for exact current dependencies.
 
 ### Planned architecture
 
@@ -24,31 +26,81 @@ The roadmap and Phase 1 disagree about organization limits, membership limits, a
 
 ## Application structure and routing
 
-This is a proposed structure, not the current source tree. Parenthesized route groups organize files and do not appear in URLs.
+The implemented route files are:
 
 ```text
 src/app/
   layout.tsx
-  (public)/
-    invite/
-      [invitationId]/
-        page.tsx
-  (account)/
-    onboarding/
-      page.tsx
-    verify-email/
-      page.tsx
-  (workspace)/
-    layout.tsx
-    dashboard/
-      page.tsx
+  page.tsx                         # Next.js starter placeholder
+  sign-in/page.tsx
+  sign-up/page.tsx
+  [orgSlug]/sign-in/page.tsx
+  (account)/onboarding/layout.tsx
+  (account)/onboarding/page.tsx
+  (account)/verify-email/page.tsx
+  (workspace)/layout.tsx
+  (workspace)/dashboard/page.tsx
 ```
 
-Phase 1 documents `/invite/[invitationId]`, `/onboarding`, `/verify-email`, and `/dashboard`. It does not specify sign in or account creation URLs. Phase 2 documents APIs, not frontend routes. Do not infer additional route paths from these documents.
+The root layout owns the document shell, metadata, fonts, and global styles. The onboarding layout composes `AccessGuard` in onboarding mode; it admits verified users whose session confirms `onboarded: false` and sends onboarded users to the dashboard. The workspace layout composes the same guard around workspace content. Public invitation pages and pending-invitation UI are not implemented.
 
-The root layout owns the document shell, metadata, fonts, and global styles. The invitation page shows a public invitation preview; accepting requires authentication. The account routes support verification and onboarding. The workspace layout is the shared boundary for the dashboard and future organization scoped pages.
+### `src/proxy.ts`
 
-Phase 1 says the dashboard guard redirects an unverified user to `/verify-email`, and redirects a user who is not onboarded or has no organizations to `/onboarding`. The onboarding flows are for a signed in user after registration or for an invited user after signing in or creating an account and verifying email. User specific invitation queries and onboarding mutations require a session. The documents do not specify what an unauthenticated direct visit to `/onboarding` or `/dashboard` should render or where it should redirect. Keep those behaviors unresolved.
+The Proxy uses recognized Better Auth session-cookie names as an early-routing hint:
+
+- On `/sign-in`, `/sign-up`, and `/<orgSlug>/sign-in`, a present session cookie redirects to `/dashboard`; otherwise the route continues.
+- Other matched routes continue through the Proxy, whether or not a cookie is present. In particular, it does not redirect unauthenticated `/dashboard` or `/onboarding` requests.
+- The matcher covers `/`, authentication routes, `/verify-email`, `/onboarding`, `/dashboard/:path*`, `/invite/:path*`, and `/:orgSlug/sign-in`; framework internals and static assets are excluded.
+
+Cookie presence does not validate a session, expiry, email verification, onboarding state, membership, or active organization. `AccessGuard` makes the authoritative client-side session and membership decisions, while backend authorization remains authoritative for API access. An unauthenticated direct `/dashboard` visit is redirected by the guard to `/sign-in` with the requested destination preserved. `/onboarding` is protected by the onboarding-mode guard.
+
+### Implemented foundation structure
+
+The shared source layout is:
+
+```text
+src/
+  app/
+  components/ui/
+  features/auth/
+  features/workspace-access/
+  lib/api/
+  lib/auth/
+  lib/config/
+  lib/query/
+  providers/
+  styles/
+  utils/
+  proxy.ts
+```
+
+- `app/` owns routing and layouts. Feature route implementations are composed from feature components; route files are kept thin.
+- `proxy.ts` contains the early-routing Proxy registered by Next.js.
+- `components/ui/` contains reusable shadcn-style UI primitives.
+- `features/auth/` owns authentication UI, auth hooks, auth operations, and pending-verification storage.
+- `features/onboarding/` owns creator onboarding UI, orchestration, logo upload, and onboarding completion operations.
+- `features/workspace-access/` owns membership UI, membership hooks, and membership API operations.
+- `lib/auth/` contains the shared Better Auth client integration.
+- `lib/api/` contains the centralized NestJS Axios client.
+- `lib/query/` contains the TanStack QueryClient defaults.
+- `providers/` contains the theme, Query, and application-level provider composition.
+- `styles/` contains global application styles and `utils/` contains shared helpers.
+
+Feature API communication follows `Component -> custom hook -> feature service -> centralized Axios/Better Auth integration -> backend`. UI components do not issue HTTP requests. Better Auth operations remain in the auth feature service, and the workspace membership service calls the centralized Axios client.
+
+The application provider order is `ThemeProvider -> QueryProvider -> page UI and Toaster`. This preserves theme context for the Sonner toaster and keeps one QueryClient instance per browser application instance. TanStack Query defaults retry queries once, use a 30-second stale time, retain cache entries for five minutes, disable refetch-on-window-focus, and disable mutation retries.
+
+## Authentication and workspace access lifecycle
+
+`getSessionRoutingState` validates the Better Auth session shape and uses confirmed `user.emailVerified` and `user.onboarded` values for routing. Unauthenticated users are sent to sign-in, unverified users to `/verify-email`, and verified users who are not onboarded to `/onboarding`. Onboarded users must have a confirmed membership and active organization before workspace content renders. An onboarded account is expected to own or belong to an organization; if its successful membership response is empty, the guard keeps it blocked rather than guessing an onboarding redirect.
+
+The sign-in flow reads the authoritative session with `getSession()` and calls `useSession().refetch()` to synchronize mounted consumers. It fetches memberships by user ID, validates an explicit `orgSlug` against those memberships, and sets or confirms active organization context before routing. With one membership and no matching active organization it can activate that membership; when multiple memberships exist without a confirmed selection, it fails visibly rather than guessing.
+
+The creator onboarding wizard uploads a selected logo before creating the organization, sets it active, then confirms both the refreshed session and a matching current-user membership before showing the invitation step. Invitation failures are reported per invite and do not prevent continuing. Completion uses the documented NestJS endpoint, validates its response, refreshes the session, confirms `onboarded: true` and the same active organization, then routes to the dashboard. A created organization is retained in wizard state so a failed activation or membership check can be retried without another create request during the current page session.
+
+The workspace guard refetches the session when the document becomes visible. Membership query keys include the authenticated user ID; changing identity removes prior and other-user membership entries. Successful sign-out removes query caches, clears pending verification-email state, and refetches the session. The sign-out control redirects only after the refreshed session is confirmed absent; failures remain visible.
+
+There are no organization-scoped workspace data queries or organization switching controls yet. The current membership cache is user-scoped. Future organization data must include the confirmed active organization ID in its query key and remain blocked during uncertain switches.
 
 ## Feature and shared layer boundaries
 
@@ -56,11 +108,11 @@ Each feature owns its UI, API operations, query and mutation hooks, and feature 
 
 Features communicate through documented API operations and small public interfaces. Do not import another feature's internal components or data modules. Keep cross feature orchestration in the initiating flow, such as onboarding. This avoids circular dependencies and unnecessary global abstractions.
 
-Prefer Server Components for static composition and server rendered UI. Use Client Components for interactive controls, React client hooks, browser APIs, or planned TanStack Query hooks. Better Auth and the documented Axios client use the browser managed cookie session. Do not assume cookie forwarding from Server Components or add a server side proxy without an approved design. Until that boundary is confirmed, load authenticated data through the documented client side flow.
+Prefer Server Components for static composition and server rendered UI. Use Client Components for interactive controls, React client hooks, browser APIs, and TanStack Query hooks. Better Auth remains the session source of truth, while the centralized Axios client provides custom NestJS API communication with the browser-managed cookie session.
 
 ## API architecture
 
-Keep Better Auth operations and custom NestJS operations separate. Better Auth handles authentication and organization operations under `/api/auth`. Custom NestJS endpoints use `/api/v1` and the planned shared Axios client with `withCredentials: true`.
+Keep Better Auth operations and custom NestJS operations separate. Better Auth handles authentication and organization operations under `/api/auth`. Custom NestJS endpoints use the installed centralized Axios client under `/api/v1` with `withCredentials: true`.
 
 The proposed request flow is:
 
@@ -69,7 +121,7 @@ Route page → feature UI → feature query or mutation → feature API operatio
            → Better Auth client or shared Axios client → documented endpoint
 ```
 
-TanStack Query v5 is selected but not installed. When implemented, query keys should include every variable that affects results, including the confirmed organization ID and filters. Scope invalidation to the affected feature and organization. Do not retain previous organization data as placeholder content during organization changes.
+TanStack Query v5 is installed. Membership query keys include the confirmed authenticated user identity and must never be session-independent. Query keys should include every variable that affects future feature results, including confirmed organization IDs and filters. Scope invalidation to the affected private feature and organization. Do not retain previous organization data as placeholder content during organization changes.
 
 The Phase 1 inventory below is authoritative for Phase 1 endpoint paths and methods. It is a compact index, not a replacement for the phase documents' full response, validation, and authorization details. Request examples are reproduced only where Phase 1 documents them.
 
@@ -115,16 +167,14 @@ Source: `phase-1.md`, Groups C and D. These are distinct from Better Auth endpoi
 
 ## Organization context and switching
 
-The Better Auth session is the source for the active organization context. Phase 1's session example contains `activeOrganizationId`. Phase 2 says its endpoints require an active organization and describes session context as the normal source, with `x-org-id` as a fallback for API key integrations. Phase 1 has endpoint specific header requirements. Follow each endpoint's documented contract, not a global header rule.
+The Better Auth session is the source for the active organization context. Phase 1's session example contains `activeOrganizationId`. Phase 2 says its endpoints require an active organization and describes session context as the normal source, with `x-org-id` as a fallback for API key integrations. Phase 1 has endpoint-specific header requirements. Follow each endpoint's documented contract, not a global header rule.
 
-Recommended switching lifecycle:
+Implemented access checks and future switching requirements:
 
-1. The user selects an organization from a documented organization list. Phase 1 mentions both `GET /api/auth/organization/list` and `GET /api/v1/users` in organization membership flows. Their canonical relationship is unresolved.
-2. Immediately block or unmount protected workspace content, stop pending organization queries, and remove cached data for the organization being left. Do not display it as placeholder content.
-3. Call `POST /api/auth/organization/set-active` through the Better Auth client with `{ "organizationId": "org-uuid" }`.
-4. Refresh session context using the documented `GET /api/auth/get-session` capability. Continue only after it confirms the selected `activeOrganizationId`. Confirm the SDK's refresh mechanism during implementation.
-5. Enable queries for the confirmed organization. Include its ID in query keys, for example `["members", activeOrganizationId, filters]`.
-6. If setting or refreshing fails, keep protected content blocked. Recheck session state before offering a return to the previous organization, and reload its data rather than restoring cached content.
+1. The sign-in flow matches an explicit organization slug to the signed-in user's confirmed membership list. It accepts a matching active organization, activates the sole membership when selection is unambiguous, and otherwise blocks routing until context is confirmed.
+2. The workspace guard verifies that `session.activeOrganizationId` appears in the confirmed membership list before rendering protected content.
+3. The Better Auth client sets active context through `POST /api/auth/organization/set-active`; the flow refreshes session state and continues only after `activeOrganizationId` matches the selected membership.
+4. No organization-scoped workspace query cache or switcher UI exists yet. Future switching must block old content while changing organizations, key data by the confirmed organization ID, and avoid reusing prior-organization data.
 
 This lifecycle is a frontend safety recommendation, not a claim about undocumented backend behavior or authorization.
 

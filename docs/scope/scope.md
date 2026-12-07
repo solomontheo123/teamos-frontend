@@ -7,7 +7,9 @@ TeamOS gives organizations a shared task management workspace. This scope covers
 
 ## Current implementation
 
-This is a brownfield starter, not a partially built Phase 1 product. `src/app/` contains the starter page, root layout, global styles, and favicon. Authentication, API clients, route groups, providers, and product features are not implemented. The installed frontend dependencies are Next.js `16.4.6`, React `19.3.0`, Tailwind CSS `4.3.3`, TypeScript `5.9.3`, and ESLint `9.39.5`. Better Auth, Axios, and TanStack Query are selected in project documentation but are not installed. No test script or test framework is configured.
+The authentication and protected-workspace foundation and creator onboarding wizard are implemented: Better Auth cookie sessions, the credentialed Axios client, TanStack Query membership state, `src/proxy.ts`, session routing, workspace guard, sign-out cleanup, and the guarded `/onboarding` flow. The root `/` page remains the Next.js starter placeholder. Sign-in, sign-up, organization-slug sign-in, email verification, onboarding, and dashboard routes exist. Pending-invitation discovery and acceptance, public invitation journeys, and the organization switcher UI remain unimplemented. Phase 6 runtime membership/cache verification remains partial.
+
+The implemented dependencies include Next.js `16.4.6`, React `19.3.0`, Better Auth `^1.7.29`, Axios `^1.21.1`, TanStack Query v5, Tailwind CSS `4.3.3`, TypeScript `^5`, and ESLint `^9`. See `package.json` for exact versions. No test script or test framework is configured.
 
 ## Quality boundaries
 
@@ -17,13 +19,13 @@ Use the existing project accessibility baseline: semantic HTML, keyboard accessi
 
 | # | Feature | Phase | Status |
 |---|---------|-------|--------|
-| 1 | Next.js starter shell | Foundation | existing |
-| 2 | Authentication and API client foundation | Foundation | in progress |
-| 3 | Protected workspace access | Foundation | in-progress |
-| 4 | Creator onboarding journey | Journey 1 | planned |
+| 1 | Next.js root starter page | Foundation | existing |
+| 2 | Authentication and API client foundation | Foundation | implemented |
+| 3 | Protected workspace access | Foundation | implemented; Phase 6 runtime verification partial |
+| 4 | Creator onboarding journey | Journey 1 | creator flow implemented; pending invitations separate |
 | 5 | Invited member journey | Journey 2 | planned |
 | 6 | Organization invitation management | Journey 3 | planned |
-| 7 | Membership and organization switching | Journey 4 | planned |
+| 7 | Membership and organization switching | Journey 4 | activation implemented; switcher UI planned |
 | 8 | Workspace branding and media operations | Journey 5 | planned |
 
 ## Foundation
@@ -34,44 +36,43 @@ The starter provides the current app entry point and installed framework configu
 
 **Code area:** `src/app/`
 
-### 2. Authentication and API client foundation · in progress
+### 2. Authentication and API client foundation · implemented
 
-Set up the selected Better Auth client and separate Axios client for NestJS, then expose cookie based session state without reading or storing tokens in browser storage. Add the selected TanStack Query provider only when its integration and version are confirmed.
+The Better Auth client and separate credentialed Axios client are installed and configured. Session state uses the browser-managed Better Auth cookie; the frontend does not read or store session tokens. TanStack Query v5 is installed and configured for server state, including current-user memberships.
 
 **Depends on:** 1.
-**Files likely involved:** `package.json`, `package-lock.json`, `src/lib/auth/`, `src/lib/api/`, and a narrowly placed query provider if approved.
-**API operations:** `GET /api/auth/get-session`. The custom API client uses the `/api/v1` base path and `withCredentials: true`.
-**Architecture decision:** Better Auth `1.7.29` and Axios `1.21.1` are approved for Unit 1. TanStack Query remains deferred until a server state consumer requires it.
-**Code area:** `package.json`, `src/lib/config/public-env.ts`, `src/lib/auth/`, and `src/lib/api/`.
-**Done when:** the Better Auth and NestJS clients remain separate, session state can be read through the documented cookie model, and no session or access token is stored by frontend code.
-**Verification:** Confirm the selected dependencies are declared only after approval. Run `npm run lint` and `npm run build`. Verify session behavior against the configured backend without exposing credentials.
+**Code area:** `src/lib/config/public-env.ts`, `src/lib/auth/`, `src/lib/api/`, `src/lib/query/`, and `src/providers/`.
+**API operations:** Better Auth session and account operations under `/api/auth`; the custom API client uses `/api/v1` with `withCredentials: true`.
+**Architecture decision:** Better Auth, Axios, and TanStack Query are implemented. Keep Better Auth and NestJS clients separate.
+**Done when:** implemented. The frontend reads cookie-backed session state without storing tokens and keeps auth and custom API clients separate.
+**Verification:** `npm run lint` and `npm run build` are available. Runtime account-switch verification remains part of the incomplete Phase 6 matrix.
 * [ ] Design it (spec): `/architect authentication and API client foundation`
 
-### 3. Protected workspace access · in-progress
+### 3. Protected workspace access · implemented
 
-Gate workspace access with the Better Auth session, email verification, and the documented membership response. Keep protected content hidden while access is pending, failing, or being revalidated. Onboarding mode shares the session and email verification checks but does not check memberships or `onboarded`. An empty membership list remains blocked without an assumed onboarding redirect.
+Gate workspace access with the confirmed Better Auth session, email verification, onboarding state, membership response, and active organization. Keep protected content hidden while checks are pending, failing, or being revalidated. Onboarding mode requires a verified session with `onboarded: false`, but does not require membership before the creator flow establishes organization context. The onboarding route now uses this guard.
 
 **Depends on:** 2.
-**Files likely involved:** `src/app/(workspace)/layout.tsx`, `src/app/(workspace)/dashboard/page.tsx`, route level `loading.tsx` and `error.tsx`, and the session feature.
-**API operations:** `GET /api/auth/get-session`; `GET /api/v1/users` for membership data, as selected by the developer for this Phase 1 scope.
-**Decision:** Approved in [0001-protected-workspace-access/index.md](../specs/0001-protected-workspace-access/index.md). Sign in routing remains undecided. The frontend uses one client side guard, Better Auth session revalidation, and the existing cookie credentialed Axios client. No Proxy, extra auth store, or TanStack Query infrastructure is added.
-**Done when:** workspace access requires a verified session and, once the documented mapping is confirmed, at least one membership. An empty list remains blocked unless its onboarding relationship is confirmed. Onboarding access requires a verified session only. Access and retry states do not expose protected workspace content.
-**Verification:** Exercise loading, signed out, unverified, foreground session revalidation, valid and empty membership results, onboarding without membership data, and session or API failure states. Confirm the backend remains responsible for authorization.
+**Code area:** `src/proxy.ts`, `src/features/auth/`, `src/features/workspace-access/`, and `src/app/(workspace)/`.
+**API operations:** `GET /api/auth/get-session`; `GET /api/v1/users` for membership data.
+**Decision:** Approved in [0001-protected-workspace-access/index.md](../specs/0001-protected-workspace-access/index.md). The Proxy is an early-routing hint; `AccessGuard` validates the session and membership. An onboarded account is expected to own or belong to an organization, so an empty membership response is inconsistent and remains blocked.
+**Done when:** implemented. Workspace access requires a verified, onboarded session, a membership, and an active organization matching that membership. The guard blocks loading, error, malformed, empty, and mismatched states.
+**Verification:** Direct dashboard access and active-organization guarding were exercised. Phase 6 runtime verification is partial: malformed-response and live membership account-switch cases remain unverified. No test framework is configured.
 * [x] Design it (spec): [0001-protected-workspace-access/index.md](../specs/0001-protected-workspace-access/index.md)
 * [x] Build it: `/develop protected workspace access`
   * [x] Shared guard, session checks, and foreground revalidation
   * [x] Workspace membership request, validation, and retry states
-  * [x] Workspace and onboarding route integration and access states
-* Code: `src/features/workspace-access/`, `src/app/(workspace)/`, `src/app/(account)/onboarding/`
+  * [x] Workspace access integration and onboarding session guard
+* Code: `src/features/workspace-access/`, `src/app/(workspace)/`, and `src/features/auth/`
 
 ## Journey 1: Create an organization
 
-### 4. Creator onboarding journey · needs a decision
+### 4. Creator onboarding journey · creator flow implemented
 
-Complete the creator path from account creation through email confirmation, organization setup, optional invitations, and arrival at the dashboard. The developer confirmed that email confirmation comes before routing the new user to onboarding, and dashboard access follows onboarding completion.
+Complete the creator path from account creation through email confirmation, organization setup, optional invitations, and arrival at the dashboard. Email confirmation comes before onboarding; dashboard access follows confirmed onboarding completion.
 
 **Depends on:** 2 and 3.
-**Files likely involved:** the approved account routes under `src/app/(account)/`, `src/app/(account)/onboarding/page.tsx`, `src/app/(account)/verify-email/page.tsx`, and feature modules under `src/features/auth/`, `src/features/organization/`, and `src/features/invitations/`.
+**Code area:** `src/app/(account)/onboarding/`, `src/features/onboarding/`, and the organization operations in `src/features/auth/`.
 **API operations:**
 
 1. `POST /api/auth/sign-up/email`
@@ -86,9 +87,9 @@ Complete the creator path from account creation through email confirmation, orga
 10. `GET /api/auth/organization/get-user-invitations` for existing invitations during onboarding
 11. `PATCH /api/v1/users/me/complete-onboarding`
 
-**Decision needed:** Sign up and sign in frontend URL paths are not documented. Keep those paths unset until approved. Organization limits conflict between Phase 1 and the roadmap. The documented send invitation body and SDK example also differ on `organizationId`; confirm the wire contract before relying on the extra field. Do not hardcode invitation expiry.
-**Done when:** the user can sign up, sign in, and sign out; a new user receives and completes email verification before reaching `/onboarding`; the user can create an organization with an optional logo and brand color; can skip invitations or send the documented 1 to 5 invitations with the documented roles; and reaches `/dashboard` only after onboarding completion. Existing pending invitations are discoverable and can lead into the invited member journey.
-**Verification:** Test the documented path with the backend, including email verification success and failure, optional logo upload, invite skip, individual invite failure, existing invitations, onboarding completion, and dashboard transition. Preserve form state on expected request failures and avoid inventing backend error shapes.
+**Unresolved contracts:** Organization and membership limits conflict between Phase 1 and the roadmap. The documented invitation body and SDK example also differ on `organizationId`; this implementation uses the documented active-organization flow and does not add an extra ID. Invitation expiry remains backend controlled.
+**Implemented:** The wizard creates a workspace with optional logo and brand color, confirms active organization and membership, supports skippable teammate invitations with per-invite errors, completes onboarding, refreshes the session, and routes to `/dashboard`. Pending-invitation discovery/acceptance and invited-member journeys remain separate.
+**Verification:** `npm run lint`, TypeScript checking, and `npm run build` pass. The route rendered in a browser with a mocked verified, un-onboarded session. The full API journey and live logo upload, organization creation, invitation, and completion requests have not been verified in this phase.
 * [ ] Design it (spec): `/architect creator onboarding journey`
 
 ## Journey 2: Join an organization by invitation
@@ -158,8 +159,8 @@ Support documented branding reads and updates, organization logo changes, and th
 
 ## Decisions and blockers to preserve
 
-1. The developer chose email confirmation before onboarding and the NestJS `GET /api/v1/users` membership source for this Phase 1 scope.
-2. Sign in and sign up frontend URL paths remain undecided.
+1. The developer chose email confirmation before onboarding and the NestJS `GET /api/v1/users` membership source for this scope.
+2. The current sign-in and sign-up frontend routes are `/sign-in`, `/sign-up`, and `/<orgSlug>/sign-in`. Do not infer additional account or invitation routes.
 3. Organization and membership limits, and invitation expiry, conflict between Phase 1 and the roadmap. Do not choose values.
 4. The invitation SDK examples and documented request body differ on `organizationId`. Confirm the wire contract.
 5. Phase 2 has different meanings or shapes for `GET /api/v1/users`, `GET /api/v1/users/me`, and `GET /api/v1/users/organization/members`. Phase 1 paths and methods remain authoritative for this scope, but backend response contracts need confirmation.
@@ -167,7 +168,7 @@ Support documented branding reads and updates, organization logo changes, and th
 7. The invitation management route and workspace branding management route are not specified.
 8. Email delivery and cookie, CORS, and API base URL settings require a working backend environment. No frontend secret or token storage is in scope.
 9. No test framework is installed or configured. Define the test approach before adding one. GA verification still requires `/check verify`, `/test`, `/check review`, and `/document` after building.
-10. The behavior for direct unauthenticated visits to `/onboarding` is not specified. The confirmed new user flow is email confirmation, then onboarding.
+10. The confirmed new-user flow is email confirmation, then the guarded `/onboarding` creator wizard. Existing pending-invitation discovery and acceptance are not included in this creator flow.
 
 ## Verification strategy
 

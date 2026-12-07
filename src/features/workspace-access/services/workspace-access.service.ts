@@ -1,4 +1,5 @@
 import { client } from "@/lib/api/client";
+import type { QueryClient } from "@tanstack/react-query";
 
 export type CurrentUserMembership = {
   id: string;
@@ -10,6 +11,17 @@ export type CurrentUserMembership = {
     slug: string;
     logo: string | null;
   };
+};
+
+export type CurrentUserMembershipsResult = {
+  memberships: CurrentUserMembership[];
+  message: string;
+};
+
+export const workspaceMembershipKeys = {
+  all: ["workspace-access", "current-user-memberships"] as const,
+  currentUser: (userId: string) =>
+    ["workspace-access", "current-user-memberships", userId] as const,
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -36,7 +48,7 @@ function isMembership(value: unknown): value is CurrentUserMembership {
   );
 }
 
-function parseMemberships(response: unknown): CurrentUserMembership[] {
+function parseMemberships(response: unknown): CurrentUserMembershipsResult {
   if (!isRecord(response) || !isRecord(response.data)) {
     throw new Error(
       "The current user memberships response did not match the documented Phase 1 response.",
@@ -61,13 +73,27 @@ function parseMemberships(response: unknown): CurrentUserMembership[] {
     );
   }
 
-  return data.members;
+  return {
+    memberships: data.members,
+    message: response.message,
+  };
 }
 
 export async function getCurrentUserMemberships(
   signal?: AbortSignal,
-): Promise<CurrentUserMembership[]> {
+): Promise<CurrentUserMembershipsResult> {
   const response = await client.get<unknown>("/users", { signal });
 
   return parseMemberships(response.data);
+}
+
+export async function fetchCurrentUserMemberships(
+  queryClient: QueryClient,
+  userId: string,
+): Promise<CurrentUserMembershipsResult> {
+  return queryClient.fetchQuery({
+    queryKey: workspaceMembershipKeys.currentUser(userId),
+    queryFn: ({ signal }) => getCurrentUserMemberships(signal),
+    staleTime: 0,
+  });
 }
